@@ -63,22 +63,94 @@ class AppHiveController implements AppHiveService {
     return !_unsafeCacheKeyChars.hasMatch(raw);
   }
 
+  static final RegExp _androidUserRootBoundary = RegExp(
+    r'^/(?:data/user(?:_de)?|storage/emulated)/\d+$',
+  );
+
+  /// OS-managed root/mount prefixes that are commonly system symlinks or
+  /// SELinux-restricted directories (e.g., `/data/user/0` -> `/data/data` on
+  /// Android, `/var` -> `/private/var` on macOS/iOS).
+  static const Set<String> _osRootBoundaries = <String>{
+    '/',
+    '/tmp',
+    '/var',
+    '/etc',
+    '/private/tmp',
+    '/private/var',
+    '/data/user/0',
+    '/data/user',
+    '/data/user_de/0',
+    '/data/user_de',
+    '/data/data',
+    '/data',
+    '/sdcard',
+    '/storage/self/primary',
+    '/storage/self',
+    '/storage/emulated/0',
+    '/storage/emulated',
+    '/storage',
+    '/mnt',
+    '/mnt/sdcard',
+  };
+
+  static bool _isOsRootBoundary(String normalizedPath) =>
+      _osRootBoundaries.contains(normalizedPath) ||
+      _androidUserRootBoundary.hasMatch(normalizedPath);
+
   @visibleForTesting
-  static bool hasSymlinkAncestor(String targetPath) {
+  static bool hasSymlinkAncestor(
+    String targetPath, {
+    String? trustedRoot,
+    @visibleForTesting FileSystemEntityType Function(String path)? typeProbe,
+  }) {
     if (kIsWeb || targetPath.isEmpty) return false;
     final normalized = targetPath.replaceAll('\\', '/');
+    final probe = typeProbe ??
+        ((String path) => FileSystemEntity.typeSync(path, followLinks: false));
+
+    if (trustedRoot != null) {
+      if (trustedRoot.isEmpty || trustedRoot.contains('\x00')) return true;
+      var root = trustedRoot.replaceAll('\\', '/');
+      while (root.length > 1 && root.endsWith('/')) {
+        if (root.length == 3 && root[1] == ':') break;
+        root = root.substring(0, root.length - 1);
+      }
+      final rootPrefix = root.endsWith('/') ? root : '$root/';
+      if (!normalized.startsWith(rootPrefix)) {
+        return true;
+      }
+      final relative = normalized.substring(rootPrefix.length);
+      if (relative.isEmpty) return false;
+      final relSegments = relative.split('/');
+      if (relSegments.any((seg) => seg == '..')) return true;
+      var current = root;
+      for (var i = 0; i < relSegments.length - 1; i++) {
+        final seg = relSegments[i];
+        if (seg.isEmpty) continue;
+        current = current.endsWith('/') ? '$current$seg' : '$current/$seg';
+        if (probe(current) == FileSystemEntityType.link) {
+          return true;
+        }
+      }
+      return false;
+    }
+
     final segments = normalized.split('/');
     final bool isAbs = normalized.startsWith('/');
+    final ancestors = <String>[];
     var current = isAbs ? '' : '.';
     for (var i = 0; i < segments.length - 1; i++) {
       final seg = segments[i];
       if (seg.isEmpty) continue;
       current = isAbs ? '$current/$seg' : (current == '.' ? seg : '$current/$seg');
-      if (current == '/tmp' || current == '/var' || current == '/etc') {
-        continue;
+      ancestors.add(current);
+    }
+    for (var i = ancestors.length - 1; i >= 0; i--) {
+      final anc = ancestors[i];
+      if (_isOsRootBoundary(anc)) {
+        break;
       }
-      if (FileSystemEntity.typeSync(current, followLinks: false) ==
-          FileSystemEntityType.link) {
+      if (probe(anc) == FileSystemEntityType.link) {
         return true;
       }
     }

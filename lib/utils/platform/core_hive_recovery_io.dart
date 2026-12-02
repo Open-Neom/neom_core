@@ -12,7 +12,10 @@ Future<Box> recoverHiveBox(String boxName) async {
   }
   final Directory dir = await getApplicationDocumentsDirectory();
   final String dirPath = dir.path;
-  if (!AppHiveController.hasSymlinkAncestor('$dirPath/$boxName.hive')) {
+  if (!AppHiveController.hasSymlinkAncestor(
+    '$dirPath/$boxName.hive',
+    trustedRoot: dirPath,
+  )) {
     for (final ext in const <String>['.hive', '.lock']) {
       final targetPath = '$dirPath/$boxName$ext';
       try {
