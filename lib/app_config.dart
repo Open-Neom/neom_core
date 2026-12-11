@@ -57,6 +57,29 @@ class AppConfig {
   /// or Cyberneom).
   bool isAdminConsoleHost = false;
 
+  /// Canonical ERP / POS tenant identifier for the active application or BYOF
+  /// company.
+  ///
+  /// Preserves 100% backward compatibility with EMXI (`'emxi_lecturas'`) and
+  /// Gigmeout (`'gigmeout'`), while honoring `AppProperties.getHubName()` for
+  /// every other Open Neom brand and external BYOF company onboarded into
+  /// Admineom (so ERP, POS, requisitions, and analytics stay cleanly scoped).
+  String get currentErpId {
+    switch (appInUse) {
+      case AppInUse.e:
+      case AppInUse.o:
+        return 'emxi_lecturas';
+      case AppInUse.g:
+        return 'gigmeout';
+      default:
+        try {
+          final hub = AppProperties.getHubName().trim().toLowerCase();
+          if (hub.isNotEmpty) return hub;
+        } catch (_) {}
+        return '${appInUse.name}_erp';
+    }
+  }
+
   /// Whether the current client may persist user-attributed activity.
   ///
   /// Guest mode is intentionally read-only. Requiring a loaded user as well
