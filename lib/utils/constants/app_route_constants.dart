@@ -303,6 +303,7 @@ class AppRouteConstants {
   static const String transactionDetails = '/transaction/:transactionId';
 
   static const String caseteHome = '/casete/home';
+  static const String caseteAdmin = '/casete/admin';
   static const String caseteItemDetails = '/casete/item/:itemId';
   static const String caseteMonthlyDetails = '/casete/monthly/:monthId';
 
