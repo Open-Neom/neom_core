@@ -88,7 +88,7 @@ class _DeferredLoaderState extends State<DeferredLoader> {
           '',
         );
         final chunk = RegExp(
-          r'main\.dart\.js_[0-9]+\.part\.js',
+          r'main\.dart\.js_[0-9]+(?:\.[a-f0-9]{32})?\.part\.js',
         ).firstMatch(error.toString())?.group(0);
         debugPrint(
           'DeferredLoader: load failed; attempt=$_attempt; type=$type'
@@ -218,7 +218,7 @@ class _DeferredLoaderMessages {
         return const _DeferredLoaderMessages(
           'No se pudo cargar esta sección',
           'Comprueba tu conexión e inténtalo de nuevo. Si el problema continúa, '
-              'recarga la página para obtener la versión más reciente.',
+              'vuelve y guarda tus cambios antes de recargar la página.',
           'Reintentar',
           'Volver',
           'Ir al inicio',
@@ -226,8 +226,8 @@ class _DeferredLoaderMessages {
       case 'de':
         return const _DeferredLoaderMessages(
           'Dieser Bereich konnte nicht geladen werden',
-          'Prüfe deine Verbindung und versuche es erneut. Lade bei anhaltenden '
-              'Problemen die Seite neu, um die neueste Version zu erhalten.',
+          'Prüfe deine Verbindung und versuche es erneut. Speichere deine '
+              'Änderungen, bevor du die Seite neu lädst.',
           'Erneut versuchen',
           'Zurück',
           'Zur Startseite',
@@ -236,7 +236,7 @@ class _DeferredLoaderMessages {
         return const _DeferredLoaderMessages(
           'Impossible de charger cette section',
           'Vérifiez votre connexion et réessayez. Si le problème persiste, '
-              'rechargez la page pour obtenir la dernière version.',
+              'revenez en arrière et enregistrez vos modifications avant de recharger la page.',
           'Réessayer',
           'Retour',
           'Accueil',
@@ -245,7 +245,7 @@ class _DeferredLoaderMessages {
         return const _DeferredLoaderMessages(
           'This section could not be loaded',
           'Check your connection and try again. If the problem continues, '
-              'reload the page to get the latest version.',
+              'go back and save your work before reloading.',
           'Retry',
           'Go back',
           'Go to home',

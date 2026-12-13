@@ -98,6 +98,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('This section could not be loaded'), findsOneWidget);
     expect(find.text('Loaded section'), findsNothing);
+    expect(find.textContaining('save your work before reloading'), findsOneWidget);
     await tester.pump(const Duration(seconds: 10));
     expect(calls, 1, reason: 'There is no automatic retry/reload loop.');
 

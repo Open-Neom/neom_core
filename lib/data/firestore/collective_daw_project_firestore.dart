@@ -94,11 +94,14 @@ class CollectiveDawProjectFirestore {
       final cleanId = project.id.trim();
       if (cleanId.isNotEmpty) {
         if (!CoreFirestoreGuard.isSafeDocId(cleanId)) return '';
-        await _projectsRef.doc(cleanId).set(project.toJSON());
+        // Explicit ids may be retries of an edited project. Preserve its
+        // tracks and omit membership from the lightweight metadata update.
+        final summary = project.toJSON()..remove('collaboratorAuthUids');
+        await _projectsRef.doc(cleanId).set(summary, SetOptions(merge: true));
       } else {
         final docRef = _projectsRef.doc();
         project.id = docRef.id;
-        await docRef.set(project.toJSON());
+        await docRef.set(project.toNewProjectJSON());
       }
       AppConfig.logger.d(
         'CollectiveDawProject ${project.name} added with id ${project.id}',

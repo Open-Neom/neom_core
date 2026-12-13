@@ -59,6 +59,13 @@ class CollectiveDawProject {
 
   bool get isCollectiveProject => collectiveId != null && collectiveId!.isNotEmpty;
 
+  /// Only use this manifest when creating a new project. Updates to the
+  /// summary must never replace tracks that already exist in the DAW.
+  Map<String, dynamic> toNewProjectJSON() => {
+    ...toJSON(),
+    'tracks': <String, dynamic>{},
+  };
+
   /// Builds the JSON payload for inserting/updating into the
   /// `dawProjects` collection. Only writes the fields this lightweight
   /// model owns — the editor in `neom_daw` will fill in tracks, buses,
