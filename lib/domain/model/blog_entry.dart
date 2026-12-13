@@ -223,6 +223,15 @@ class BlogEntry {
   Map<String, dynamic> toFeedPost() {
     // Crear un preview del contenido (sin marcadores de formato)
     String preview = content
+        .replaceAllMapped(
+          RegExp(r'!?\[youtube(?::([^\]]*))?\]\([^)]+\)', caseSensitive: false),
+          (m) => (m.group(1) ?? '').trim(),
+        )
+        .replaceAll(
+          RegExp(r'^https://(?:www\.|m\.|music\.)?(?:youtu\.be|youtube(?:-nocookie)?\.com)/\S+$',
+              multiLine: true, caseSensitive: false),
+          '',
+        )
         .replaceAllMapped(RegExp(r'!\[([^\]]*)\]\([^)]+\)'), (m) => m.group(1) ?? '')
         .replaceAllMapped(RegExp(r'\*\*([^*]+)\*\*'), (m) => m.group(1) ?? '')
         .replaceAllMapped(RegExp(r'\*([^*]+)\*'), (m) => m.group(1) ?? '')
