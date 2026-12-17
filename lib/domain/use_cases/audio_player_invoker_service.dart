@@ -21,6 +21,23 @@ abstract class AudioPlayerInvokerService {
   Future<void> pause();
   Future<void> stop();
 
+  /// Appends [item] to the end of the active queue without interrupting the
+  /// currently playing audio. Returns `true` when queued.
+  Future<bool> addToQueue(AppMediaItem item) async => false;
+
+  /// Inserts [item] right after the currently playing track without
+  /// interrupting active playback. Returns `true` when queued.
+  Future<bool> playNext(AppMediaItem item) async => false;
+
+  /// Seeks the active audio stream to [position] when an audio handler exists.
+  Future<void> seek(Duration position) async {}
+
+  /// Current playback position of the shared audio handler, if active.
+  Duration get currentPosition => Duration.zero;
+
+  /// ID of the currently loaded media item, if any.
+  String? get currentMediaItemId => null;
+
   /// True when the shared audio player is currently playing or loading an
   /// audiobook/track. Never lazily initializes the audio handler.
   bool get isAudioPlaying => false;

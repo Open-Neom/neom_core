@@ -10,6 +10,9 @@ import '../../utils/platform/core_io.dart';
 
 abstract class MediaUploadService {
 
+  /// Maximum number of images allowed in a single post album.
+  static const int maxPostAlbumImages = 10;
+
   Future<File> pickMedia({MediaType type = MediaType.media});
   Future<File> pickMultipleMedia({MediaType type = MediaType.media});
 
@@ -54,5 +57,50 @@ abstract class MediaUploadService {
 
   /// Reemplaza los bytes del media seleccionado (usado después de crop en web).
   void setMediaBytes(Uint8List bytes) {}
+
+  /// Staged image files for multi-photo post albums (mobile/IO).
+  List<File> get postGalleryFiles => const [];
+
+  /// Staged image byte buffers for multi-photo post albums (web).
+  List<Uint8List> get postGalleryBytes => const [];
+
+  /// Staged file names matching [postGalleryBytes] (web).
+  List<String> get postGalleryFileNames => const [];
+
+  /// Number of staged images in the current post album across mobile & web.
+  int get postGalleryCount =>
+      postGalleryBytes.isNotEmpty ? postGalleryBytes.length : postGalleryFiles.length;
+
+  /// Whether the staged post contains multiple gallery images.
+  bool get isPostAlbum => postGalleryCount > 1;
+
+  /// Replace staged album image files (mobile/IO).
+  void setPostGalleryFiles(List<File> files) {}
+
+  /// Append a staged image buffer to the post album (web).
+  void addPostGalleryWebImage(String fileName, Uint8List bytes) {}
+
+  /// Update one staged album image by index (after cropping/editing).
+  void updatePostGalleryImageAt(
+    int index, {
+    File? file,
+    Uint8List? bytes,
+    String? fileName,
+  }) {}
+
+  /// Remove one staged album image by index.
+  void removePostGalleryImageAt(int index) {}
+
+  /// Reorder staged album images.
+  void reorderPostGalleryImages(int oldIndex, int newIndex) {}
+
+  /// Clear all staged album images without resetting non-album state unless needed.
+  void clearPostGallery() {}
+
+  /// Upload all staged post gallery images and return their public download URLs.
+  Future<List<String>> uploadPostGalleryFiles(
+    MediaUploadDestination uploadDestination,
+  ) async =>
+      const [];
 
 }

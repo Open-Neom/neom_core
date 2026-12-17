@@ -18,6 +18,7 @@ class Post {
 
   PostType type;
   String mediaUrl;
+  List<String> galleryImgUrls;
   String thumbnailUrl;
   String externalUrl;
   int createdTime;
@@ -80,6 +81,7 @@ class Post {
     this.caption = '',
     this.type = PostType.caption,
     this.mediaUrl = '',
+    this.galleryImgUrls = const [],
     this.thumbnailUrl = '',
     this.externalUrl = '',
     this.createdTime = 0,
@@ -128,9 +130,23 @@ class Post {
   bool get isPubliclyVisible =>
       !isPrivate && !isDraft && !isHidden && !isScheduled;
 
+  /// Effective ordered media URLs for single-image posts and multi-photo albums.
+  List<String> get effectiveMediaUrls {
+    final cleaned = galleryImgUrls
+        .map((url) => url.trim())
+        .where((url) => url.isNotEmpty)
+        .toList();
+    if (cleaned.isNotEmpty) return cleaned;
+    final cover = mediaUrl.trim();
+    return cover.isNotEmpty ? <String>[cover] : const <String>[];
+  }
+
+  /// Whether this post contains multiple gallery images.
+  bool get isAlbum => effectiveMediaUrls.length > 1;
+
   @override
   String toString() {
-    return 'Post{id: $id, ownerId: $ownerId, profileName: $profileName, profileImgUrl: $profileImgUrl, caption: $caption, type: $type, mediaUrl: $mediaUrl, thumbnailUrl: $thumbnailUrl, createdTime: $createdTime, modifiedTime: $modifiedTime, position: $position, location: $location, likedProfiles: $likedProfiles, sharedProfiles: $sharedProfiles, mentionedProfiles: $mentionedProfiles, hashtags: $hashtags, mediaOwner: $mediaOwner, referenceId: $referenceId, isCommentEnabled: $isCommentEnabled, isPrivate: $isPrivate, isDraft: $isDraft, isHidden: $isHidden, verificationLevel: $verificationLevel, commentIds: $commentIds, comments: $comments, lastInteraction: $lastInteraction}';
+    return 'Post{id: $id, ownerId: $ownerId, profileName: $profileName, profileImgUrl: $profileImgUrl, caption: $caption, type: $type, mediaUrl: $mediaUrl, galleryImgUrls: $galleryImgUrls, thumbnailUrl: $thumbnailUrl, createdTime: $createdTime, modifiedTime: $modifiedTime, position: $position, location: $location, likedProfiles: $likedProfiles, sharedProfiles: $sharedProfiles, mentionedProfiles: $mentionedProfiles, hashtags: $hashtags, mediaOwner: $mediaOwner, referenceId: $referenceId, isCommentEnabled: $isCommentEnabled, isPrivate: $isPrivate, isDraft: $isDraft, isHidden: $isHidden, verificationLevel: $verificationLevel, commentIds: $commentIds, comments: $comments, lastInteraction: $lastInteraction}';
   }
 
   Post.fromJSON(dynamic data)
@@ -146,6 +162,12 @@ class Post {
           ) ??
           PostType.caption,
       mediaUrl = data["mediaUrl"] ?? "",
+      galleryImgUrls = (data["galleryImgUrls"] is List)
+          ? (data["galleryImgUrls"] as List)
+              .map((item) => item?.toString().trim() ?? '')
+              .where((url) => url.isNotEmpty)
+              .toList()
+          : <String>[],
       thumbnailUrl = data["thumbnailUrl"] ?? "",
       externalUrl = data["externalUrl"] ?? "",
       createdTime = data["createdTime"] ?? 0,
@@ -190,6 +212,7 @@ class Post {
     'caption': caption,
     'type': type.name,
     'mediaUrl': mediaUrl,
+    if (galleryImgUrls.isNotEmpty) 'galleryImgUrls': galleryImgUrls,
     'thumbnailUrl': thumbnailUrl,
     'externalUrl': externalUrl,
     'createdTime': createdTime,
@@ -229,6 +252,7 @@ class Post {
       caption = post.caption,
       type = post.type,
       mediaUrl = post.mediaUrl,
+      galleryImgUrls = List<String>.from(post.galleryImgUrls),
       thumbnailUrl = post.thumbnailUrl,
       externalUrl = post.externalUrl,
       createdTime = post.createdTime,

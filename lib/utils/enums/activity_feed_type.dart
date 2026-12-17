@@ -47,6 +47,8 @@ enum ActivityFeedType {
   scheduledPostPublished,
   // Shop / marketplace
   shopSale,
+  // Physical / POS book sale credited to author wallet
+  physicalSale,
   // Royalties (ERP payout to author)
   royaltyPaid,
 }

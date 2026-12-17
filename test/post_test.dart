@@ -262,4 +262,31 @@ void main() {
       );
     });
   });
+
+  group('Post — álbum / galleryImgUrls', () {
+    test('omits galleryImgUrls in toJSON when empty', () {
+      final p = Post(type: PostType.image, mediaUrl: 'https://img/1.jpg');
+      expect(p.toJSON().containsKey('galleryImgUrls'), isFalse);
+      expect(p.effectiveMediaUrls, ['https://img/1.jpg']);
+      expect(p.isAlbum, isFalse);
+    });
+
+    test('round-trips galleryImgUrls and exposes isAlbum & effectiveMediaUrls', () {
+      final p = Post(
+        type: PostType.image,
+        mediaUrl: 'https://img/1.jpg',
+        galleryImgUrls: ['https://img/1.jpg', 'https://img/2.jpg'],
+      );
+      final json = p.toJSON();
+      expect(json['galleryImgUrls'], ['https://img/1.jpg', 'https://img/2.jpg']);
+      final restored = Post.fromJSON(json);
+      expect(restored.galleryImgUrls, ['https://img/1.jpg', 'https://img/2.jpg']);
+      expect(restored.effectiveMediaUrls, ['https://img/1.jpg', 'https://img/2.jpg']);
+      expect(restored.isAlbum, isTrue);
+
+      final cloned = Post.createClone(restored);
+      expect(cloned.galleryImgUrls, ['https://img/1.jpg', 'https://img/2.jpg']);
+      expect(identical(cloned.galleryImgUrls, restored.galleryImgUrls), isFalse);
+    });
+  });
 }

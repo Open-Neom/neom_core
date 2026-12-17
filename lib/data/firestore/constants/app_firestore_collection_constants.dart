@@ -110,4 +110,9 @@ class AppFirestoreCollectionConstants {
   static const String foundingCampaigns = "foundingCampaigns";
   static const String foundingPledges = "foundingPledges";
 
+  static const String readingProgress = "readingProgress";
+  static const String readingHighlights = "readingHighlights";
+  static const String readingBookmarks = "readingBookmarks";
+  static const String readingGoals = "readingGoals";
+
 }

@@ -193,21 +193,41 @@ class RoyaltyPayoutFirestore {
 
   /// Fetches all payouts (for admin view / statistics).
   Future<List<RoyaltyPayout>> fetchAll() async {
-    AppConfig.logger.d("Fetching all royalty payouts");
-    List<RoyaltyPayout> payouts = [];
+    return fetchAllPaginated(maxDocs: 5000);
+  }
+
+  /// Paginated fetch of all royalty payouts (ordered newest-first) so admin
+  /// debt audits never silently truncate at 500 documents.
+  Future<List<RoyaltyPayout>> fetchAllPaginated({
+    int pageSize = 500,
+    int maxDocs = 5000,
+  }) async {
+    AppConfig.logger.d("Fetching all royalty payouts (paginated)");
+    final List<RoyaltyPayout> payouts = [];
+    final safePageSize = pageSize.clamp(50, 500);
 
     try {
-      QuerySnapshot querySnapshot = await royaltyPayoutsReference
-          .orderBy('createdTime', descending: true)
-          .limit(500)
-          .get();
-
-      for (var doc in querySnapshot.docs) {
-        payouts.add(RoyaltyPayout.fromJSON(doc.data()));
+      QueryDocumentSnapshot<Map<String, dynamic>>? lastDoc;
+      while (payouts.length < maxDocs) {
+        Query<Map<String, dynamic>> query = royaltyPayoutsReference
+            .orderBy('createdTime', descending: true)
+            .limit(safePageSize);
+        if (lastDoc != null) {
+          query = query.startAfterDocument(lastDoc);
+        }
+        final querySnapshot = await query.get();
+        if (querySnapshot.docs.isEmpty) break;
+        for (final doc in querySnapshot.docs) {
+          final payout = RoyaltyPayout.fromJSON(doc.data());
+          if (payout.id.isEmpty) payout.id = doc.id;
+          payouts.add(payout);
+        }
+        lastDoc = querySnapshot.docs.last;
+        if (querySnapshot.docs.length < safePageSize) break;
       }
       AppConfig.logger.d("Found ${payouts.length} total payouts");
     } catch (e, st) {
-      NeomErrorLogger.recordError(e, st, module: 'neom_core', operation: 'RoyaltyPayoutFirestore.fetchAll');
+      NeomErrorLogger.recordError(e, st, module: 'neom_core', operation: 'RoyaltyPayoutFirestore.fetchAllPaginated');
     }
 
     return payouts;

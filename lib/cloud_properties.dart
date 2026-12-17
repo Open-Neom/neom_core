@@ -19,6 +19,9 @@ import 'utils/secure_logger.dart';
 /// Reads from the shared config map loaded by [AppProperties].
 /// Call [init] after AppProperties loads the JSON.
 class CloudProperties {
+  // A creative job may upload several reference images or fetch a private
+  // output chunk. Allow the same transfer window on web and mobile.
+  static const _creativeTimeout = Duration(seconds: 125);
   static const int maxSecureOpsResponseBytes = 8 * 1024 * 1024;
   static const int _maxNormalizeDepth = 32;
   static const int _maxCollectionItems = 4096;
@@ -273,7 +276,9 @@ class CloudProperties {
           action == 'aiProxy' ||
           action == 'synthesizeSpeech' ||
           action == 'embeddingProxy';
-      final requestTimeout = Duration(seconds: isAiAction ? 60 : 15);
+      final requestTimeout = action == 'creativeMedia'
+          ? _creativeTimeout
+          : Duration(seconds: isAiAction ? 60 : 15);
       late final http.Response response;
       try {
         response = await http
@@ -331,7 +336,12 @@ class CloudProperties {
     if (data['action'] != 'getConfig') {
       await _ensureSignedIn();
     }
-    final callable = FirebaseFunctions.instance.httpsCallable('secureOps');
+    final callable = FirebaseFunctions.instance.httpsCallable(
+      'secureOps',
+      options: data['action'] == 'creativeMedia'
+          ? HttpsCallableOptions(timeout: _creativeTimeout)
+          : null,
+    );
     final result = await callable.call(data);
     final normalized = _normalizeJsonValue(result.data);
     if (normalized is Map<String, dynamic>) {

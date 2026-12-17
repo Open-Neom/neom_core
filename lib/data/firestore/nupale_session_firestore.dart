@@ -160,6 +160,8 @@ class NupaleSessionFirestore implements NupaleSessionRepository {
           final cleanItemId = itemId.trim();
           if (!CoreFirestoreGuard.isSafeDocId(cleanItemId)) continue;
           query = query.where(AppFirestoreConstants.itemId, isEqualTo: cleanItemId);
+        } else {
+          query = query.orderBy(AppFirestoreConstants.createdTime, descending: true);
         }
         query = query.limit(safeLimit);
 
@@ -188,6 +190,108 @@ class NupaleSessionFirestore implements NupaleSessionRepository {
       NeomErrorLogger.recordError(e, st, module: 'neom_core', operation: 'NupaleSessionFirestore.fetchAll');
     }
     return sessions;
+  }
+
+  /// Paginated, untruncated fetch of member sessions in `nupaleSessions` for a
+  /// specific calendar month (`month`: 1..12, `year`: 2020..2100).
+  ///
+  /// Uses a single-field range query on `createdTime` with cursor pagination so
+  /// monthly royalty calculations and distributions never silently truncate at
+  /// 200 documents.
+  Future<List<NupaleSession>> fetchMemberSessionsForMonth(
+    int month,
+    int year, {
+    bool skipTest = true,
+    int pageSize = 500,
+    int maxDocs = 20000,
+  }) async {
+    if (month < 1 || month > 12 || year < 2000 || year > 2100) return [];
+    final monthStart = DateTime(year, month, 1).millisecondsSinceEpoch;
+    final monthEnd = DateTime(year, month + 1, 1).millisecondsSinceEpoch;
+    final List<NupaleSession> results = [];
+    final safePageSize = pageSize.clamp(50, 500);
+
+    try {
+      QueryDocumentSnapshot<Map<String, dynamic>>? lastDoc;
+      while (results.length < maxDocs) {
+        Query<Map<String, dynamic>> query = nupaleSessionsReference
+            .where(AppFirestoreConstants.createdTime, isGreaterThanOrEqualTo: monthStart)
+            .where(AppFirestoreConstants.createdTime, isLessThan: monthEnd)
+            .orderBy(AppFirestoreConstants.createdTime, descending: false)
+            .limit(safePageSize);
+        if (lastDoc != null) {
+          query = query.startAfterDocument(lastDoc);
+        }
+        final snapshot = await query.get();
+        if (snapshot.docs.isEmpty) break;
+        for (final doc in snapshot.docs) {
+          final session = NupaleSession.fromJSON(doc.data());
+          if (skipTest && session.isTest) continue;
+          session.id = doc.id;
+          session.audience = ConsumptionAudience.member;
+          results.add(session);
+        }
+        lastDoc = snapshot.docs.last;
+        if (snapshot.docs.length < safePageSize) break;
+      }
+      AppConfig.logger.d(
+        'fetchMemberSessionsForMonth($month/$year): ${results.length} member sessions',
+      );
+    } catch (e, st) {
+      NeomErrorLogger.recordError(
+        e,
+        st,
+        module: 'neom_core',
+        operation: 'NupaleSessionFirestore.fetchMemberSessionsForMonth',
+      );
+    }
+    return results;
+  }
+
+  /// Paginated fetch of ALL historical member sessions in `nupaleSessions`
+  /// (ordered newest-first) for Admineom debt reconciliation & multi-month
+  /// royalty auditing.
+  Future<List<NupaleSession>> fetchAllMemberSessions({
+    bool skipTest = true,
+    int pageSize = 500,
+    int maxDocs = 20000,
+  }) async {
+    final List<NupaleSession> results = [];
+    final safePageSize = pageSize.clamp(50, 500);
+
+    try {
+      QueryDocumentSnapshot<Map<String, dynamic>>? lastDoc;
+      while (results.length < maxDocs) {
+        Query<Map<String, dynamic>> query = nupaleSessionsReference
+            .orderBy(AppFirestoreConstants.createdTime, descending: true)
+            .limit(safePageSize);
+        if (lastDoc != null) {
+          query = query.startAfterDocument(lastDoc);
+        }
+        final snapshot = await query.get();
+        if (snapshot.docs.isEmpty) break;
+        for (final doc in snapshot.docs) {
+          final session = NupaleSession.fromJSON(doc.data());
+          if (skipTest && session.isTest) continue;
+          session.id = doc.id;
+          session.audience = ConsumptionAudience.member;
+          results.add(session);
+        }
+        lastDoc = snapshot.docs.last;
+        if (snapshot.docs.length < safePageSize) break;
+      }
+      AppConfig.logger.d(
+        'fetchAllMemberSessions: ${results.length} historical member sessions',
+      );
+    } catch (e, st) {
+      NeomErrorLogger.recordError(
+        e,
+        st,
+        module: 'neom_core',
+        operation: 'NupaleSessionFirestore.fetchAllMemberSessions',
+      );
+    }
+    return results;
   }
 
   @override

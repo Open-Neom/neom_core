@@ -8,7 +8,8 @@ enum TransactionType {
   purchase(5), //User to AppBank
   transfer(6), //User to User
   tip(7), //User to User (with tier + message)
-  royaltyPayout(8); //AppBank to User (NUPALE royalty distribution)
+  royaltyPayout(8), //AppBank to User (NUPALE/CASETE digital royalty distribution)
+  physicalSale(9); //AppBank/ERP to Author (POS / physical book sale earnings)
 
   final int value;
   const TransactionType(this.value);

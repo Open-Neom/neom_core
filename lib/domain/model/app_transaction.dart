@@ -21,9 +21,18 @@ class AppTransaction {
   String? recipientId; // ID (walletId) de quien recibe/origina el crédito
 
   String? secretKey;
+  /// Optional structured details (e.g. POS physical book sale metadata:
+  /// bookTitle, quantity, nodeName, unitPriceMxn, authorAmountMxn, saleId, etc.).
+  Map<String, dynamic>? metadata;
   ///VERIFY IF NEEDED
   // double balanceBefore; // Saldo de la billetera afectada ANTES de esta transacción
   // double balanceAfter; // Saldo de la billetera afectada DESPUÉS de esta transacción
+
+  bool get isPhysicalSale =>
+      type == TransactionType.physicalSale ||
+      (metadata != null &&
+          (metadata!['source'] == 'pos' ||
+              metadata!['source'] == 'physical_sale'));
 
   AppTransaction({
     this.amount = 0,
@@ -37,6 +46,7 @@ class AppTransaction {
     this.currency = AppCurrency.appCoin, // Moneda por defecto
     this.status = TransactionStatus.pending, // Estado por defect
     this.secretKey,
+    this.metadata,
   });
 
   Map<String, dynamic> toJSON() {
@@ -52,6 +62,7 @@ class AppTransaction {
       'senderId': senderId,
       'recipientId': recipientId,
       'secretKey': secretKey,
+      if (metadata != null && metadata!.isNotEmpty) 'metadata': metadata,
       // 'balanceBefore': balanceBefore,
       // 'balanceAfter': balanceAfter,
     };
@@ -74,7 +85,10 @@ class AppTransaction {
             TransactionStatus.pending,
         senderId = data["senderId"] ?? "",
         recipientId = data["recipientId"] ?? "",
-        secretKey = data["secretKey"] ?? "";
+        secretKey = data["secretKey"] ?? "",
+        metadata = data["metadata"] is Map
+            ? Map<String, dynamic>.from(data["metadata"] as Map)
+            : null;
         // balanceBefore = double.parse(data["balanceBefore"]?.toString() ?? "0"),
         // balanceAfter = double.parse(data["balanceAfter"]?.toString() ?? "0");
 

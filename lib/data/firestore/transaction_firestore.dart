@@ -4,6 +4,7 @@ import '../../app_config.dart';
 import '../../domain/model/app_transaction.dart';
 import '../../domain/repository/transaction_repository.dart';
 import '../../utils/enums/transaction_status.dart';
+import '../../utils/enums/transaction_type.dart';
 import '../../utils/neom_error_logger.dart';
 import 'constants/app_firestore_collection_constants.dart';
 import 'constants/app_firestore_constants.dart';
@@ -184,42 +185,91 @@ class TransactionFirestore implements TransactionRepository {
   Future<Map<String, AppTransaction>> retrieveByEmail(String email) async {
     final cleanEmail = email.trim();
     if (cleanEmail.isEmpty) return {};
-    AppConfig.logger.d("retrieveByEmail for $cleanEmail");
+    final lowerEmail = cleanEmail.toLowerCase();
+    final emailCandidates = <String>{cleanEmail, lowerEmail};
+    AppConfig.logger.d("retrieveByEmail for $lowerEmail");
 
     Map<String, AppTransaction> transactions = {};
 
     try {
-      QuerySnapshot senderSnapshot = await transactionReference
-          .where('senderId', isEqualTo: cleanEmail)
-          .orderBy('createdTime', descending: true)
-          .limit(200)
-          .get();
+      for (final candidate in emailCandidates) {
+        QuerySnapshot senderSnapshot = await transactionReference
+            .where('senderId', isEqualTo: candidate)
+            .orderBy('createdTime', descending: true)
+            .limit(200)
+            .get();
 
-      for (var document in senderSnapshot.docs) {
-        final data = document.data();
-        if (data == null) continue;
-        AppTransaction transaction = AppTransaction.fromJSON(data as Map<String, dynamic>);
-        transaction.id = document.id;
-        transactions[transaction.id] = transaction;
-      }
+        for (var document in senderSnapshot.docs) {
+          final data = document.data();
+          if (data == null) continue;
+          AppTransaction transaction = AppTransaction.fromJSON(data as Map<String, dynamic>);
+          transaction.id = document.id;
+          transactions[transaction.id] = transaction;
+        }
 
-      QuerySnapshot recipientSnapshot = await transactionReference
-          .where('recipientId', isEqualTo: cleanEmail)
-          .orderBy('createdTime', descending: true)
-          .limit(200)
-          .get();
+        QuerySnapshot recipientSnapshot = await transactionReference
+            .where('recipientId', isEqualTo: candidate)
+            .orderBy('createdTime', descending: true)
+            .limit(200)
+            .get();
 
-      for (var document in recipientSnapshot.docs) {
-        final data = document.data();
-        if (data == null) continue;
-        AppTransaction transaction = AppTransaction.fromJSON(data as Map<String, dynamic>);
-        transaction.id = document.id;
-        transactions[transaction.id] = transaction;
+        for (var document in recipientSnapshot.docs) {
+          final data = document.data();
+          if (data == null) continue;
+          AppTransaction transaction = AppTransaction.fromJSON(data as Map<String, dynamic>);
+          transaction.id = document.id;
+          transactions[transaction.id] = transaction;
+        }
       }
 
       AppConfig.logger.d("${transactions.length} Transactions were retrieved");
     } catch (e, st) {
       NeomErrorLogger.recordError(e, st, module: 'neom_core', operation: 'TransactionFirestore.retrieveByEmail');
+    }
+
+    return transactions;
+  }
+
+  /// Paginated fetch of all `royaltyPayout` transactions across the platform
+  /// (staff/admin audit proof that EMXI Coins were actually credited to wallets).
+  Future<List<AppTransaction>> fetchRoyaltyPayoutTransactions({
+    int pageSize = 500,
+    int maxDocs = 5000,
+  }) async {
+    final List<AppTransaction> transactions = [];
+    final safePageSize = pageSize.clamp(50, 500);
+
+    try {
+      QueryDocumentSnapshot<Map<String, dynamic>>? lastDoc;
+      while (transactions.length < maxDocs) {
+        Query<Map<String, dynamic>> query = transactionReference
+            .where('type', isEqualTo: TransactionType.royaltyPayout.name)
+            .limit(safePageSize);
+        if (lastDoc != null) {
+          query = query.startAfterDocument(lastDoc);
+        }
+        final snapshot = await query.get();
+        if (snapshot.docs.isEmpty) break;
+        for (final doc in snapshot.docs) {
+          final data = doc.data();
+          final tx = AppTransaction.fromJSON(data);
+          tx.id = doc.id;
+          transactions.add(tx);
+        }
+        lastDoc = snapshot.docs.last;
+        if (snapshot.docs.length < safePageSize) break;
+      }
+      transactions.sort((a, b) => b.createdTime.compareTo(a.createdTime));
+      AppConfig.logger.d(
+        'fetchRoyaltyPayoutTransactions: ${transactions.length} royalty transactions retrieved',
+      );
+    } catch (e, st) {
+      NeomErrorLogger.recordError(
+        e,
+        st,
+        module: 'neom_core',
+        operation: 'TransactionFirestore.fetchRoyaltyPayoutTransactions',
+      );
     }
 
     return transactions;

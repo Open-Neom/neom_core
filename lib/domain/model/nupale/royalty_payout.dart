@@ -17,7 +17,15 @@ class RoyaltyPayout {
   String transactionId;         /// Reference to AppTransaction created
   RoyaltyPayoutStatus status;
   int createdTime;
-  Map<String, int> itemBreakdown; /// itemId → pages read (per-work breakdown)
+  Map<String, int> itemBreakdown; /// itemId → pages read or seconds listened
+  /// Settlement source (`'nupale'` or `'casete'`). Empty on legacy NUPALE rows.
+  String source;
+
+  bool get isCasete =>
+      source.trim().toLowerCase() == 'casete' ||
+      id.trim().toLowerCase().startsWith('casete_');
+
+  bool get isNupale => !isCasete;
 
   @override
   String toString() {
@@ -41,6 +49,7 @@ class RoyaltyPayout {
     this.status = RoyaltyPayoutStatus.pending,
     this.createdTime = 0,
     this.itemBreakdown = const {},
+    this.source = '',
   });
 
   Map<String, dynamic> toJSON() {
@@ -59,18 +68,23 @@ class RoyaltyPayout {
       'status': status.name,
       'createdTime': createdTime,
       'itemBreakdown': itemBreakdown,
+      if (source.isNotEmpty) 'source': source,
     };
   }
 
   factory RoyaltyPayout.fromJSON(dynamic json) {
+    final totalUnits = (json['totalCaseteSeconds'] ?? json['totalNupale'] ?? 0) as num;
+    final platformUnits =
+        (json['platformTotalCaseteSeconds'] ?? json['platformTotalNupale'] ?? 0) as num;
+    final unitVal = (json['valuePerSecondMxn'] ?? json['valuePerPage'] ?? 0) as num;
     return RoyaltyPayout(
       id: json['id'] ?? '',
       ownerEmail: json['ownerEmail'] ?? '',
       month: json['month'] ?? 0,
       year: json['year'] ?? 0,
-      totalNupale: json['totalNupale'] ?? 0,
-      platformTotalNupale: json['platformTotalNupale'] ?? 0,
-      valuePerPage: (json['valuePerPage'] ?? 0).toDouble(),
+      totalNupale: totalUnits.toInt(),
+      platformTotalNupale: platformUnits.toInt(),
+      valuePerPage: unitVal.toDouble(),
       grossAmountMxn: (json['grossAmountMxn'] ?? 0).toDouble(),
       appCoinsDeposited: (json['appCoinsDeposited'] ?? 0).toDouble(),
       activeSubscriptions: json['activeSubscriptions'] ?? 0,
@@ -84,6 +98,7 @@ class RoyaltyPayout {
           ? (json['itemBreakdown'] as Map).map(
               (key, value) => MapEntry(key.toString(), (value as num).toInt()))
           : {},
+      source: (json['source'] ?? '').toString().trim(),
     );
   }
 }

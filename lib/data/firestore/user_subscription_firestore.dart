@@ -105,18 +105,42 @@ class UserSubscriptionFirestore {
 
   // Get all subscriptions
   Future<List<UserSubscription>> getAll() async {
+    return getAllPaginated(maxDocs: 5000);
+  }
+
+  /// Paginated fetch of all user subscriptions for admin reconciliation so
+  /// reading-pool audits never silently truncate at 500 docs.
+  Future<List<UserSubscription>> getAllPaginated({
+    int pageSize = 500,
+    int maxDocs = 5000,
+  }) async {
     if (AppPlatformApi.isEnabled) {
       return getByUserId('');
     }
+    final List<UserSubscription> subscriptions = [];
+    final safePageSize = pageSize.clamp(50, 500);
     try {
-      final querySnapshot = await userSubscriptionsReference.limit(500).get();
-      List<UserSubscription> subscriptions = querySnapshot.docs.map((doc) {
-        return UserSubscription.fromJSON(doc.data());
-      }).toList();
-      AppConfig.logger.d("All subscriptions retrieved.");
+      QueryDocumentSnapshot<Map<String, dynamic>>? lastDoc;
+      while (subscriptions.length < maxDocs) {
+        Query<Map<String, dynamic>> query = userSubscriptionsReference
+            .limit(safePageSize);
+        if (lastDoc != null) {
+          query = query.startAfterDocument(lastDoc);
+        }
+        final querySnapshot = await query.get();
+        if (querySnapshot.docs.isEmpty) break;
+        for (final doc in querySnapshot.docs) {
+          final sub = UserSubscription.fromJSON(doc.data());
+          if (sub.subscriptionId.isEmpty) sub.subscriptionId = doc.id;
+          subscriptions.add(sub);
+        }
+        lastDoc = querySnapshot.docs.last;
+        if (querySnapshot.docs.length < safePageSize) break;
+      }
+      AppConfig.logger.d("All subscriptions retrieved (${subscriptions.length}).");
       return subscriptions;
     } catch (e, st) {
-      NeomErrorLogger.recordError(e, st, module: 'neom_core', operation: 'UserSubscriptionFirestore.getAll');
+      NeomErrorLogger.recordError(e, st, module: 'neom_core', operation: 'UserSubscriptionFirestore.getAllPaginated');
       return [];
     }
   }
