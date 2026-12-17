@@ -275,6 +275,161 @@ class DomainTeamDirectory {
     clearCache();
   }
 
+  static final RegExp _unsafeControlChars = RegExp(
+    r'[\x00-\x1F\x7F-\x9F\u061C\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]',
+  );
+
+  /// Cleans a user-entered display name (strips control chars, collapses
+  /// whitespace, trims, and bounds length to 80 characters).
+  static String sanitizeDisplayName(String raw) {
+    var cleaned = raw
+        .replaceAll(_unsafeControlChars, ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (cleaned.length > 80) {
+      var end = 80;
+      final lastCode = cleaned.codeUnitAt(end - 1);
+      if (lastCode >= 0xD800 && lastCode <= 0xDBFF) end--;
+      cleaned = cleaned.substring(0, end).trimRight();
+    }
+    return cleaned;
+  }
+
+  /// Splits a display name into `firstName` and `lastName` so `users/{uid}`
+  /// stays consistent for directory, payroll, and profile readers.
+  static ({String firstName, String lastName}) splitDisplayName(
+    String fullName,
+  ) {
+    final cleaned = sanitizeDisplayName(fullName);
+    if (cleaned.isEmpty) return (firstName: '', lastName: '');
+    final parts = cleaned.split(' ').where((p) => p.isNotEmpty).toList();
+    if (parts.length == 1) return (firstName: parts.first, lastName: '');
+    return (firstName: parts.first, lastName: parts.skip(1).join(' '));
+  }
+
+  /// Validates and trims an avatar URL. Empty string is allowed (clears photo);
+  /// non-empty values must be valid `http://` or `https://` URLs.
+  static String sanitizePhotoUrl(String raw) {
+    final trimmed = raw.replaceAll(_unsafeControlChars, '').trim();
+    if (trimmed.isEmpty) return '';
+    if (trimmed.length > 2048) {
+      throw const FormatException('La URL de la foto es demasiado larga.');
+    }
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null ||
+        (uri.scheme != 'https' && uri.scheme != 'http') ||
+        uri.host.isEmpty) {
+      throw const FormatException(
+        'La URL de la foto debe comenzar con https:// o http://.',
+      );
+    }
+    return uri.toString();
+  }
+
+  /// Builds the Firestore update maps for `users/{uid}` and
+  /// `users/{uid}/profiles/{pid}`. Contains strictly non-privileged identity
+  /// keys (`name`, `firstName`, `lastName`, `photoUrl`) so `safeUserUpdate`
+  /// allows every signed-in team member to personalize their own identity.
+  static ({
+    Map<String, dynamic> userPayload,
+    Map<String, dynamic> profilePayload,
+    String? cleanName,
+    String? cleanPhotoUrl,
+  }) buildIdentityUpdatePayload({
+    String? name,
+    String? photoUrl,
+  }) {
+    final userPayload = <String, dynamic>{};
+    final profilePayload = <String, dynamic>{};
+    String? cleanName;
+    String? cleanPhotoUrl;
+
+    if (name != null) {
+      final sanitized = sanitizeDisplayName(name);
+      if (sanitized.length < 2) {
+        throw const FormatException(
+          'Escribe un nombre válido (al menos 2 caracteres).',
+        );
+      }
+      final split = splitDisplayName(sanitized);
+      cleanName = sanitized;
+      userPayload['name'] = sanitized;
+      userPayload['firstName'] = split.firstName;
+      userPayload['lastName'] = split.lastName;
+      profilePayload['name'] = sanitized;
+    }
+
+    if (photoUrl != null) {
+      final sanitizedUrl = sanitizePhotoUrl(photoUrl);
+      cleanPhotoUrl = sanitizedUrl;
+      userPayload['photoUrl'] = sanitizedUrl;
+      profilePayload['photoUrl'] = sanitizedUrl;
+    }
+
+    return (
+      userPayload: userPayload,
+      profilePayload: profilePayload,
+      cleanName: cleanName,
+      cleanPhotoUrl: cleanPhotoUrl,
+    );
+  }
+
+  /// Persists a team member's personalized display [name] and/or [photoUrl]
+  /// across `users/{userId}` and `users/{userId}/profiles/{profileId}` and
+  /// invalidates the domain directory cache so Teams, Kanban, Calendar, and
+  /// Staff Profile reflect the update immediately.
+  static Future<({String? name, String? photoUrl})> updateMemberIdentity({
+    required String userId,
+    String profileId = '',
+    String? name,
+    String? photoUrl,
+    FirebaseFirestore? firestore,
+  }) async {
+    final cleanUid = userId.trim();
+    if (cleanUid.isEmpty || cleanUid.contains('/')) {
+      throw ArgumentError.value(userId, 'userId', 'Invalid user ID');
+    }
+    final built = buildIdentityUpdatePayload(name: name, photoUrl: photoUrl);
+    if (built.userPayload.isEmpty) {
+      return (name: built.cleanName, photoUrl: built.cleanPhotoUrl);
+    }
+
+    final db = firestore ?? FirebaseFirestore.instance;
+    final userRef =
+        db.collection(AppFirestoreCollectionConstants.users).doc(cleanUid);
+
+    await CoreFirestoreGuard.guardWrite(
+      () => userRef.update(built.userPayload),
+      tag: 'DomainTeamDirectory.updateMemberIdentity.user',
+    );
+
+    final cleanPid = profileId.trim();
+    if (cleanPid.isNotEmpty &&
+        !cleanPid.contains('/') &&
+        built.profilePayload.isNotEmpty) {
+      try {
+        await CoreFirestoreGuard.guardWrite(
+          () => userRef
+              .collection(AppFirestoreCollectionConstants.profiles)
+              .doc(cleanPid)
+              .update(built.profilePayload),
+          tag: 'DomainTeamDirectory.updateMemberIdentity.profile',
+        );
+      } catch (e, st) {
+        // Non-fatal if the account doesn't have a sub-profile doc yet.
+        NeomErrorLogger.recordError(
+          e,
+          st,
+          module: 'neom_core',
+          operation: 'DomainTeamDirectory.updateMemberIdentity.profile',
+        );
+      }
+    }
+
+    clearCache();
+    return (name: built.cleanName, photoUrl: built.cleanPhotoUrl);
+  }
+
   /// Matches an `erpExpenses` payroll document (`category == 'nomina'`) against
   /// a staff member's email or full name across `vendor`, `concept`,
   /// `description`, and `details` (accent-insensitive).

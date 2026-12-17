@@ -135,5 +135,46 @@ void main() {
         isFalse,
       );
     });
+
+    test('buildIdentityUpdatePayload sanitizes name and photo without touching privileged fields', () {
+      final built = DomainTeamDirectory.buildIdentityUpdatePayload(
+        name: '  Sofía   Ramírez  López\u200B ',
+        photoUrl: 'https://firebasestorage.googleapis.com/v0/b/gig/o/p.jpg',
+      );
+      expect(built.cleanName, 'Sofía Ramírez López');
+      expect(built.userPayload['name'], 'Sofía Ramírez López');
+      expect(built.userPayload['firstName'], 'Sofía');
+      expect(built.userPayload['lastName'], 'Ramírez López');
+      expect(
+        built.userPayload['photoUrl'],
+        'https://firebasestorage.googleapis.com/v0/b/gig/o/p.jpg',
+      );
+      expect(built.profilePayload['name'], 'Sofía Ramírez López');
+      expect(
+        built.profilePayload['photoUrl'],
+        'https://firebasestorage.googleapis.com/v0/b/gig/o/p.jpg',
+      );
+      // Must never touch privileged fields blocked by safeUserUpdate rules.
+      expect(built.userPayload.containsKey('userRole'), isFalse);
+      expect(built.userPayload.containsKey('email'), isFalse);
+      expect(built.userPayload.containsKey('id'), isFalse);
+
+      // Clearing photo with empty string is allowed.
+      final cleared = DomainTeamDirectory.buildIdentityUpdatePayload(photoUrl: '');
+      expect(cleared.cleanPhotoUrl, '');
+      expect(cleared.userPayload['photoUrl'], '');
+
+      // Invalid name or non-HTTP photo URL is rejected.
+      expect(
+        () => DomainTeamDirectory.buildIdentityUpdatePayload(name: 'A'),
+        throwsFormatException,
+      );
+      expect(
+        () => DomainTeamDirectory.buildIdentityUpdatePayload(
+          photoUrl: 'javascript:alert(1)',
+        ),
+        throwsFormatException,
+      );
+    });
   });
 }
