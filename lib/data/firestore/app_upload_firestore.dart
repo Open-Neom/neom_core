@@ -125,7 +125,10 @@ class AppUploadFirestore implements AppUploadRepository {
 
       final extension = UploadMetadataResolver.resolveBytesExtension(bytes, mediaType);
       final metadata = SettableMetadata(
-          contentType: UploadMetadataResolver.contentTypeForExtension(extension));
+          contentType: UploadMetadataResolver.contentTypeForExtension(
+            extension,
+            mediaType: mediaType,
+          ));
 
       final subFolder = _subFolder(uploadDestination);
       final fileName = "${uploadDestination.name.toLowerCase()}_$safeMediaId$extension";

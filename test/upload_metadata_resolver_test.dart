@@ -27,6 +27,24 @@ void main() {
     expect(UploadMetadataResolver.resolveBytesExtension(oggHeader, MediaType.audio), '.ogg');
     expect(UploadMetadataResolver.resolveBytesExtension(m4aHeader, MediaType.audio), '.m4a');
   });
+
+  test('binary uploads sniff animated GIF, WebP, and WebM voice recordings cleanly', () {
+    final gif89a = [0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 1, 0];
+    final webp = [0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50];
+    final webm = [0x1A, 0x45, 0xDF, 0xA3, 0x9F, 0x42];
+
+    expect(UploadMetadataResolver.resolveBytesExtension(gif89a, MediaType.image), '.gif');
+    expect(UploadMetadataResolver.contentTypeForExtension('.gif'), 'image/gif');
+    expect(UploadMetadataResolver.resolveBytesExtension(webp, MediaType.image), '.webp');
+    expect(UploadMetadataResolver.contentTypeForExtension('.webp'), 'image/webp');
+    expect(UploadMetadataResolver.resolveBytesExtension(webm, MediaType.audio), '.webm');
+    expect(
+      UploadMetadataResolver.contentTypeForExtension('.webm', mediaType: MediaType.audio),
+      'audio/webm',
+    );
+    expect(UploadMetadataResolver.contentTypeForExtension('.docx'), contains('wordprocessingml'));
+    expect(UploadMetadataResolver.contentTypeForExtension('.xlsx'), contains('spreadsheetml'));
+  });
   group('UploadMetadataResolver.defaultExtensionFor', () {
     test('keeps the historical per-type defaults', () {
       expect(UploadMetadataResolver.defaultExtensionFor(MediaType.image), '.jpg');

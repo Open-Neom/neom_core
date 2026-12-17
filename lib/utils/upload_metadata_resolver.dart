@@ -32,6 +32,14 @@ class UploadMetadataResolver {
     'm4v': 'video/x-m4v',
     'pdf': 'application/pdf',
     'txt': 'text/plain',
+    'csv': 'text/csv',
+    'doc': 'application/msword',
+    'docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'xls': 'application/vnd.ms-excel',
+    'xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'ppt': 'application/vnd.ms-powerpoint',
+    'pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    'zip': 'application/zip',
   };
 
   /// Historical default extension per [MediaType] (kept for storage-path
@@ -74,17 +82,59 @@ class UploadMetadataResolver {
     return defaultExtensionFor(mediaType);
   }
 
-  /// Binary uploads have no source path. Sniffs PNG images and common audio
-  /// containers (WAV, FLAC, OGG, M4A) so cloud DSP/players receive accurate
-  /// extensions and MIME types while preserving legacy defaults for unknown bytes.
+  /// Binary uploads have no source path. Sniffs PNG/GIF/WebP images and common
+  /// audio/video containers (WAV, FLAC, OGG, M4A, WebM) so cloud players and
+  /// browsers receive accurate extensions and MIME types while preserving
+  /// legacy defaults for unknown bytes.
   static String resolveBytesExtension(List<int> bytes, MediaType mediaType) {
-    const png = [137, 80, 78, 71, 13, 10, 26, 10];
-    if (mediaType == MediaType.image && bytes.length >= png.length) {
-      var matches = true;
-      for (var i = 0; i < png.length; i++) {
-        if (bytes[i] != png[i]) matches = false;
+    if (mediaType == MediaType.image) {
+      // GIF87a / GIF89a -> .gif (preserves animated GIFs!)
+      if (bytes.length >= 6 &&
+          bytes[0] == 0x47 &&
+          bytes[1] == 0x49 &&
+          bytes[2] == 0x46 &&
+          bytes[3] == 0x38 &&
+          (bytes[4] == 0x37 || bytes[4] == 0x39) &&
+          bytes[5] == 0x61) {
+        return '.gif';
       }
-      if (matches) return '.png';
+      // RIFF....WEBP -> .webp
+      if (bytes.length >= 12 &&
+          bytes[0] == 0x52 &&
+          bytes[1] == 0x49 &&
+          bytes[2] == 0x46 &&
+          bytes[3] == 0x46 &&
+          bytes[8] == 0x57 &&
+          bytes[9] == 0x45 &&
+          bytes[10] == 0x42 &&
+          bytes[11] == 0x50) {
+        return '.webp';
+      }
+      const png = [137, 80, 78, 71, 13, 10, 26, 10];
+      if (bytes.length >= png.length) {
+        var matches = true;
+        for (var i = 0; i < png.length; i++) {
+          if (bytes[i] != png[i]) matches = false;
+        }
+        if (matches) return '.png';
+      }
+    }
+    if (mediaType == MediaType.audio && bytes.length >= 4) {
+      // EBML (WebM / Matroska — Chrome/Edge/Firefox web voice recordings)
+      if (bytes[0] == 0x1A &&
+          bytes[1] == 0x45 &&
+          bytes[2] == 0xDF &&
+          bytes[3] == 0xA3) {
+        return '.webm';
+      }
+    }
+    if (mediaType == MediaType.video && bytes.length >= 4) {
+      if (bytes[0] == 0x1A &&
+          bytes[1] == 0x45 &&
+          bytes[2] == 0xDF &&
+          bytes[3] == 0xA3) {
+        return '.webm';
+      }
     }
     if (mediaType == MediaType.audio && bytes.length >= 12) {
       // RIFF....WAVE -> WAV
@@ -125,9 +175,16 @@ class UploadMetadataResolver {
 
   /// MIME type for [extension] (with or without leading dot, any case).
   /// Falls back to `application/octet-stream` so metadata is never null.
-  static String contentTypeForExtension(String extension) {
-    final ext = extension.startsWith('.') ? extension.substring(1) : extension;
-    return _mimeByExtension[ext.toLowerCase()] ?? 'application/octet-stream';
+  static String contentTypeForExtension(
+    String extension, {
+    MediaType? mediaType,
+  }) {
+    final ext = (extension.startsWith('.') ? extension.substring(1) : extension)
+        .toLowerCase();
+    if (ext == 'webm' && mediaType == MediaType.audio) {
+      return 'audio/webm';
+    }
+    return _mimeByExtension[ext] ?? 'application/octet-stream';
   }
 
   /// MIME type for a release item of [type]. Non-file kinds (posts, polls,
