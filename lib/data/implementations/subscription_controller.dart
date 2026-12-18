@@ -242,7 +242,8 @@ class SubscriptionController extends SintController implements SubscriptionServi
     // Subscribe reactive observers (Obx) to plan refreshes.
     _plansVersion.value;
     final filtered = Map<String, SubscriptionPlan>.from(_subscriptionPlans);
-    if (AppConfig.instance.appInUse != AppInUse.g) {
+    if (AppConfig.instance.appInUse != AppInUse.g &&
+        AppConfig.instance.appInUse != AppInUse.c) {
       switch (type) {
         case ProfileType.general:
           filtered.removeWhere((s, p) =>
