@@ -2,6 +2,7 @@ import 'package:sint/sint.dart';
 
 import '../app_config.dart';
 import '../data/implementations/user_controller.dart';
+import '../domain/use_cases/user_service.dart';
 import 'enums/subscription_level.dart';
 
 /// # AppGates · Unified launch-gate helper
@@ -72,14 +73,17 @@ class AppGates {
   ///   • Guest mode before login.
   ///   • Any transient error reading the level.
   static SubscriptionLevel currentLevel() {
-    if (!Sint.isRegistered<UserController>()) {
-      return SubscriptionLevel.freemium;
-    }
     try {
-      return Sint.find<UserController>().subscriptionLevel;
+      if (Sint.isRegistered<UserController>()) {
+        return Sint.find<UserController>().subscriptionLevel;
+      }
+      if (Sint.isRegistered<UserService>()) {
+        return Sint.find<UserService>().subscriptionLevel;
+      }
     } catch (_) {
       return SubscriptionLevel.freemium;
     }
+    return SubscriptionLevel.freemium;
   }
 
   /// True iff the given (or current) level is premium or higher.
@@ -200,5 +204,17 @@ class AppGates {
   /// ```
   static bool canUseSaiaBench() {
     return isAdmin;
+  }
+
+  /// Cyberneom Lab tier gate for scientific / research instrumentation:
+  /// Live EEG Monitor (256 Hz Muse/Emotiv BLE), Cámara Neom EEG Mode,
+  /// PAR Cognitive Readiness/Fitness, and advanced biofeedback telemetry.
+  ///
+  /// Matches `Cyberneom/functions/stripe_webhook.js`, where Cyberneom Lab
+  /// (`cyberneom_lab`, `experimentalAccess: true`) syncs to
+  /// `SubscriptionLevel.premium` (plus platinum / lifetime and admin bypass).
+  static bool canUseCyberneomLab() {
+    if (isAdmin) return true;
+    return isPremiumOrAbove();
   }
 }
