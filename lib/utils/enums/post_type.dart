@@ -15,4 +15,5 @@ enum PostType {
   story,
   repost,
   scheduled,
+  neomSession,
 }
