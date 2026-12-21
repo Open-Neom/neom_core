@@ -33,6 +33,21 @@ class NeomSessionPostData {
   final String note;
   final String feelingAfter;
 
+  /// Machine-readable template restoration fields so tapping "Sintonizar sesión"
+  /// on a Timeline card recreates the exact visual scene, sacred symbol, active
+  /// sound layers, and auto-journey state in Cámara Neom.
+  final String visualModeKey;
+  final String symbolPresetId;
+  final bool useCustomSymbol;
+  final List<String> soundLayerKeys;
+  final bool autoJourney;
+
+  /// Optional live breathing-rate telemetry measured during practice via
+  /// microphone/earbuds (`mic`) or local optical webcam motion (`webcam`).
+  final double detectedBreathRpm;
+  final int detectedBreathCount;
+  final String breathSensorSource;
+
   const NeomSessionPostData({
     this.version = currentVersion,
     required this.durationSeconds,
@@ -55,9 +70,23 @@ class NeomSessionPostData {
     this.achievements = const [],
     this.note = '',
     this.feelingAfter = '',
+    this.visualModeKey = '',
+    this.symbolPresetId = '',
+    this.useCustomSymbol = false,
+    this.soundLayerKeys = const [],
+    this.autoJourney = false,
+    this.detectedBreathRpm = 0.0,
+    this.detectedBreathCount = 0,
+    this.breathSensorSource = '',
   });
 
   bool get hasOmming => omCount > 0 || ommingSeconds > 0;
+  bool get hasBreathTelemetry => detectedBreathRpm >= 3.0;
+  bool get hasFullTemplate =>
+      visualModeKey.isNotEmpty ||
+      symbolPresetId.isNotEmpty ||
+      soundLayerKeys.isNotEmpty ||
+      autoJourney;
 
   String get formattedDuration => _formatMmSs(durationSeconds);
   String get formattedOmmingTime => _formatMmSs(ommingSeconds);
@@ -88,6 +117,8 @@ class NeomSessionPostData {
     required int vocalHarmonyPercent,
     required int breathCycles,
     required List<String> soundLayers,
+    double detectedBreathRpm = 0.0,
+    int detectedBreathCount = 0,
   }) {
     final badges = <String>[];
     if (omCount >= 10 || ommingSeconds >= 60) {
@@ -106,7 +137,9 @@ class NeomSessionPostData {
     if (coherencePercent >= 80) {
       badges.add('deep_coherence');
     }
-    if (breathCycles >= 5) {
+    if (breathCycles >= 5 ||
+        detectedBreathCount >= 5 ||
+        (detectedBreathRpm >= 4.0 && detectedBreathRpm <= 8.5)) {
       badges.add('conscious_breath');
     }
     if (soundLayers.length >= 2) {
@@ -177,6 +210,14 @@ class NeomSessionPostData {
     achievements: achievements,
     note: note ?? this.note,
     feelingAfter: feelingAfter ?? this.feelingAfter,
+    visualModeKey: visualModeKey,
+    symbolPresetId: symbolPresetId,
+    useCustomSymbol: useCustomSymbol,
+    soundLayerKeys: soundLayerKeys,
+    autoJourney: autoJourney,
+    detectedBreathRpm: detectedBreathRpm,
+    detectedBreathCount: detectedBreathCount,
+    breathSensorSource: breathSensorSource,
   );
 
   Map<String, dynamic> toJson() => {
@@ -201,9 +242,92 @@ class NeomSessionPostData {
     if (achievements.isNotEmpty) 'achievements': achievements,
     if (note.trim().isNotEmpty) 'note': note.trim(),
     if (feelingAfter.trim().isNotEmpty) 'feelingAfter': feelingAfter.trim(),
+    if (visualModeKey.isNotEmpty) 'visualModeKey': visualModeKey,
+    if (symbolPresetId.isNotEmpty) 'symbolPresetId': symbolPresetId,
+    if (useCustomSymbol) 'useCustomSymbol': true,
+    if (soundLayerKeys.isNotEmpty) 'soundLayerKeys': soundLayerKeys,
+    if (autoJourney) 'autoJourney': true,
+    if (detectedBreathRpm > 0)
+      'breathRpm': double.parse(detectedBreathRpm.toStringAsFixed(1)),
+    if (detectedBreathCount > 0) 'breathCount': detectedBreathCount,
+    if (breathSensorSource.isNotEmpty) 'breathSensor': breathSensorSource,
   };
 
   String toJsonString() => jsonEncode(toJson());
+
+  static NeomSessionPostData? tryParseMap(Map<String, dynamic> decoded) {
+    if (!decoded.containsKey('frequencyHz') &&
+        !decoded.containsKey('durationSec')) {
+      return null;
+    }
+    int readInt(String key, [int fallback = 0]) {
+      final v = decoded[key];
+      if (v is int) return v;
+      if (v is num) return v.round();
+      return int.tryParse(v?.toString() ?? '') ?? fallback;
+    }
+
+    double readDouble(String key, [double fallback = 0.0]) {
+      final v = decoded[key];
+      if (v is num) return v.toDouble();
+      return double.tryParse(v?.toString() ?? '') ?? fallback;
+    }
+
+    bool readBool(String key, [bool fallback = false]) {
+      final v = decoded[key];
+      if (v is bool) return v;
+      if (v is num) return v != 0;
+      if (v is String) {
+        final low = v.trim().toLowerCase();
+        if (low == 'true' || low == '1') return true;
+        if (low == 'false' || low == '0') return false;
+      }
+      return fallback;
+    }
+
+    List<String> readStrings(String key) {
+      final v = decoded[key];
+      if (v is! List) return const [];
+      return v
+          .map((e) => e?.toString().trim() ?? '')
+          .where((e) => e.isNotEmpty)
+          .toList(growable: false);
+    }
+
+    return NeomSessionPostData(
+      version: readInt('v', currentVersion),
+      durationSeconds: readInt('durationSec'),
+      frequencyHz: readDouble('frequencyHz', 432.0),
+      beatHz: readDouble('beatHz'),
+      musicalNote: decoded['musicalNote']?.toString() ?? '',
+      neuroState: decoded['neuroState']?.toString() ?? 'neutral',
+      coherencePercent: readInt('coherencePct').clamp(0, 100),
+      omCount: readInt('omCount'),
+      ommingSeconds: readInt('ommingSec'),
+      ommingPercent: readInt('ommingPct').clamp(0, 100),
+      vocalHarmonyPercent: readInt('vocalHarmonyPct').clamp(0, 100),
+      breathCycles: readInt('breathCycles'),
+      inciensoCount: readInt('inciensoCount'),
+      symbolGlyph: decoded['symbolGlyph']?.toString().isNotEmpty == true
+          ? decoded['symbolGlyph'].toString()
+          : 'ॐ',
+      visualScene: decoded['visualScene']?.toString() ?? '',
+      primaryColorValue: readInt('primaryColor', 0xFF0095B6),
+      glowColorValue: readInt('glowColor', 0xFF64FFDA),
+      soundLayers: readStrings('soundLayers'),
+      achievements: readStrings('achievements'),
+      note: decoded['note']?.toString() ?? '',
+      feelingAfter: decoded['feelingAfter']?.toString() ?? '',
+      visualModeKey: decoded['visualModeKey']?.toString() ?? '',
+      symbolPresetId: decoded['symbolPresetId']?.toString() ?? '',
+      useCustomSymbol: readBool('useCustomSymbol'),
+      soundLayerKeys: readStrings('soundLayerKeys'),
+      autoJourney: readBool('autoJourney'),
+      detectedBreathRpm: readDouble('breathRpm'),
+      detectedBreathCount: readInt('breathCount'),
+      breathSensorSource: decoded['breathSensor']?.toString() ?? '',
+    );
+  }
 
   static NeomSessionPostData? tryParse(String raw) {
     final trimmed = raw.trim();
@@ -211,57 +335,7 @@ class NeomSessionPostData {
     try {
       final decoded = jsonDecode(trimmed);
       if (decoded is! Map<String, dynamic>) return null;
-      if (!decoded.containsKey('frequencyHz') &&
-          !decoded.containsKey('durationSec')) {
-        return null;
-      }
-      int readInt(String key, [int fallback = 0]) {
-        final v = decoded[key];
-        if (v is int) return v;
-        if (v is num) return v.round();
-        return int.tryParse(v?.toString() ?? '') ?? fallback;
-      }
-
-      double readDouble(String key, [double fallback = 0.0]) {
-        final v = decoded[key];
-        if (v is num) return v.toDouble();
-        return double.tryParse(v?.toString() ?? '') ?? fallback;
-      }
-
-      List<String> readStrings(String key) {
-        final v = decoded[key];
-        if (v is! List) return const [];
-        return v
-            .map((e) => e?.toString().trim() ?? '')
-            .where((e) => e.isNotEmpty)
-            .toList(growable: false);
-      }
-
-      return NeomSessionPostData(
-        version: readInt('v', currentVersion),
-        durationSeconds: readInt('durationSec'),
-        frequencyHz: readDouble('frequencyHz', 432.0),
-        beatHz: readDouble('beatHz'),
-        musicalNote: decoded['musicalNote']?.toString() ?? '',
-        neuroState: decoded['neuroState']?.toString() ?? 'neutral',
-        coherencePercent: readInt('coherencePct').clamp(0, 100),
-        omCount: readInt('omCount'),
-        ommingSeconds: readInt('ommingSec'),
-        ommingPercent: readInt('ommingPct').clamp(0, 100),
-        vocalHarmonyPercent: readInt('vocalHarmonyPct').clamp(0, 100),
-        breathCycles: readInt('breathCycles'),
-        inciensoCount: readInt('inciensoCount'),
-        symbolGlyph: decoded['symbolGlyph']?.toString().isNotEmpty == true
-            ? decoded['symbolGlyph'].toString()
-            : 'ॐ',
-        visualScene: decoded['visualScene']?.toString() ?? '',
-        primaryColorValue: readInt('primaryColor', 0xFF0095B6),
-        glowColorValue: readInt('glowColor', 0xFF64FFDA),
-        soundLayers: readStrings('soundLayers'),
-        achievements: readStrings('achievements'),
-        note: decoded['note']?.toString() ?? '',
-        feelingAfter: decoded['feelingAfter']?.toString() ?? '',
-      );
+      return tryParseMap(decoded);
     } catch (_) {
       return null;
     }
