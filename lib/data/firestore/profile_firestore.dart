@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart' as fb_auth;
 import 'package:geolocator/geolocator.dart';
 import 'package:sint/sint.dart';
 
@@ -128,13 +129,39 @@ class ProfileFirestore implements ProfileDirectoryRepository {
   ///
   /// NOTE: Legacy fallback now uses limited scan instead of full collection scan
   Future<DocumentReference?> _getProfileDocumentReference(
-    String profileId,
-  ) async {
+    String profileId, {
+    String? userId,
+  }) async {
     if (PublicCatalogReadPolicy.enabled) return null;
     // Validate profileId is not empty to avoid Firestore error
     if (profileId.isEmpty) {
       AppConfig.logger.w('Cannot get profile reference: profileId is empty');
       return null;
+    }
+
+    // Fast direct owner path: avoids collectionGroup permission/index issues
+    // and works even for legacy profile documents without a stored `id` field.
+    try {
+      String? ownerUid = userId?.trim();
+      if (ownerUid == null || ownerUid.isEmpty) {
+        try {
+          ownerUid = fb_auth.FirebaseAuth.instance.currentUser?.uid;
+        } catch (_) {}
+      }
+      if (ownerUid != null && ownerUid.isNotEmpty) {
+        final directRef = usersReference
+            .doc(ownerUid)
+            .collection(AppFirestoreCollectionConstants.profiles)
+            .doc(profileId);
+        final directSnap = await directRef.get();
+        if (directSnap.exists) {
+          return directRef;
+        }
+      }
+    } catch (e) {
+      AppConfig.logger.d(
+        'Direct owner profile lookup skipped for $profileId: $e',
+      );
     }
 
     try {
@@ -186,10 +213,14 @@ class ProfileFirestore implements ProfileDirectoryRepository {
   /// OPTIMIZED: Helper method to update a single profile field
   Future<bool> _updateProfileField(
     String profileId,
-    Map<String, dynamic> data,
-  ) async {
+    Map<String, dynamic> data, {
+    String? userId,
+  }) async {
     try {
-      final docRef = await _getProfileDocumentReference(profileId);
+      final docRef = await _getProfileDocumentReference(
+        profileId,
+        userId: userId,
+      );
       if (docRef != null) {
         await docRef.update(data);
         return true;
@@ -1010,7 +1041,11 @@ class ProfileFirestore implements ProfileDirectoryRepository {
   }
 
   @override
-  Future<bool> updatePosition(String profileId, Position newPosition) async {
+  Future<bool> updatePosition(
+    String profileId,
+    Position newPosition, {
+    String? userId,
+  }) async {
     AppConfig.logger.d("$profileId updating location");
 
     String address = await PositionUtilities.getFormattedAddressFromPosition(
@@ -1025,7 +1060,11 @@ class ProfileFirestore implements ProfileDirectoryRepository {
     if (address.isNotEmpty) {
       data[AppFirestoreConstants.address] = address;
     }
-    final success = await _updateProfileField(profileId, data);
+    final success = await _updateProfileField(
+      profileId,
+      data,
+      userId: userId,
+    );
 
     if (success) {
       AppConfig.logger.d("$profileId location updated");
@@ -1172,15 +1211,21 @@ class ProfileFirestore implements ProfileDirectoryRepository {
   }
 
   @override
-  Future<bool> updateAddress(String profileId, String address) async {
+  Future<bool> updateAddress(
+    String profileId,
+    String address, {
+    String? userId,
+  }) async {
     AppConfig.logger.i(
       "Updating Profile $profileId with new address as $address",
     );
 
     // OPTIMIZED: Use helper method instead of fetching ALL profiles
-    return await _updateProfileField(profileId, {
-      AppFirestoreConstants.address: address,
-    });
+    return await _updateProfileField(
+      profileId,
+      {AppFirestoreConstants.address: address},
+      userId: userId,
+    );
   }
 
   @override
