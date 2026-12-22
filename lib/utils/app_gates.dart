@@ -4,6 +4,7 @@ import '../app_config.dart';
 import '../data/implementations/user_controller.dart';
 import '../domain/use_cases/user_service.dart';
 import 'enums/subscription_level.dart';
+import 'enums/user_role.dart';
 
 /// # AppGates · Unified launch-gate helper
 ///
@@ -206,15 +207,35 @@ class AppGates {
     return isAdmin;
   }
 
+  /// True when an authenticated (non-guest) account carries a privileged
+  /// ecosystem [UserRole] strictly above [UserRole.subscriber].
+  static bool _hasPrivilegedRole() {
+    if (AppConfig.instance.isGuestMode) return false;
+    try {
+      if (Sint.isRegistered<UserController>()) {
+        return Sint.find<UserController>().user.userRole.value >
+            UserRole.subscriber.value;
+      }
+      if (Sint.isRegistered<UserService>()) {
+        return Sint.find<UserService>().user.userRole.value >
+            UserRole.subscriber.value;
+      }
+    } catch (_) {}
+    return false;
+  }
+
   /// Cyberneom Lab tier gate for scientific / research instrumentation:
   /// Live EEG Monitor (256 Hz Muse/Emotiv BLE), Cámara Neom EEG Mode,
-  /// PAR Cognitive Readiness/Fitness, and advanced biofeedback telemetry.
+  /// PAR Cognitive Readiness/Fitness, Neom Mirror, Interfaz Ontológica,
+  /// and advanced biofeedback telemetry.
   ///
-  /// Matches `Cyberneom/functions/stripe_webhook.js`, where Cyberneom Lab
-  /// (`cyberneom_lab`, `experimentalAccess: true`) syncs to
-  /// `SubscriptionLevel.premium` (plus platinum / lifetime and admin bypass).
+  /// Granted to:
+  ///   1. Admin mode (`AppConfig.instance.isAdminMode`)
+  ///   2. Privileged `UserRole` strictly above `UserRole.subscriber`
+  ///   3. Cyberneom Lab subscription (`SubscriptionLevel.premium` or above)
   static bool canUseCyberneomLab() {
     if (isAdmin) return true;
+    if (_hasPrivilegedRole()) return true;
     return isPremiumOrAbove();
   }
 }
